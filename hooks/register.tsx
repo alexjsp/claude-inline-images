@@ -2,6 +2,8 @@ import type { ImageSource, Register } from 'claude-code'
 
 const MAX_COLUMNS = 80
 const MAX_ROWS = 30
+// Columns left of a picture in the transcript: the row's gutter and indent.
+const INDENT_COLUMNS = 6
 // Rough image pixels per terminal column, used only to pick how wide to draw.
 const CELL_WIDTH = 9
 // A cell's height over its width, until the terminal says (cellAspectFor).
@@ -26,8 +28,11 @@ type Spec =
 // shape in the terminal's real cells.
 let cellAspect = DEFAULT_CELL_ASPECT
 
-const boxFor = (width: number, height: number) => {
-  let columns = Math.min(MAX_COLUMNS, Math.max(8, Math.round(width / CELL_WIDTH)))
+// `room` is how many columns the terminal has for the picture. The terminal cuts
+// off the right side of a picture wider than that.
+const boxFor = (width: number, height: number, room = MAX_COLUMNS) => {
+  const maxColumns = Math.max(8, Math.min(MAX_COLUMNS, room))
+  let columns = Math.min(maxColumns, Math.max(8, Math.round(width / CELL_WIDTH)))
   let rows = Math.round((columns * height) / width / cellAspect)
 
   if (rows > MAX_ROWS) {
@@ -35,7 +40,12 @@ const boxFor = (width: number, height: number) => {
     rows = MAX_ROWS
   }
 
-  return { columns: Math.min(columns, MAX_COLUMNS), rows: Math.max(1, rows) }
+  if (columns > maxColumns) {
+    columns = maxColumns
+    rows = Math.round((columns * height) / width / cellAspect)
+  }
+
+  return { columns, rows: Math.max(1, rows) }
 }
 
 // The cell's shape from the terminal's own size report (TIOCGWINSZ: rows,
@@ -304,13 +314,16 @@ const keyedFor = (id: string, specs: Spec[]) => specs.map((spec, i) => ({ key: `
 // hide or show the picture, "open" to open it in the default app.
 const imagesTree = ($: any, e: any, id: string, pictures: Picture[], labels: string[] = []) => {
   const { Box, Button, Image } = $.ui.resolve(e)
+  // Claude Code renders this tree again when the terminal's width changes, which
+  // resizes the picture to the new width.
+  const room = e.viewport ? e.viewport.columns - INDENT_COLUMNS : MAX_COLUMNS
 
   return (
     <Box flexDirection="column">
       {pictures.map((p, i) => {
         const key = `${id}-${i}`
         const isHidden = hidden.has(key)
-        const { columns, rows } = boxFor(p.width, p.height)
+        const { columns, rows } = boxFor(p.width, p.height, room)
         return (
           <Box key={`box-${key}`} flexDirection="column">
             <Box flexDirection="row" gap={2}>
